@@ -1,0 +1,78 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: npm
+spec:
+  workspaces:
+    - name: source
+  params:
+    - name: ARGS
+      type: array
+      default:
+        - install
+  steps:
+    - name: npm
+      image: node:20
+      workingDir: $(workspaces.source.path)
+      command:
+        - npm
+      args:
+        - $(params.ARGS[*])
+---
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: jasmine
+spec:
+  workspaces:
+    - name: source
+  steps:
+    - name: jasmine
+      image: node:20
+      workingDir: $(workspaces.source.path)
+      command:
+        - npx
+      args:
+        - jasmine
+---
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: clone
+spec:
+  params:
+    - name: repo-url
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: clone
+      image: alpine/git:latest
+      script: |
+        #!/bin/sh
+        set -eu
+        git clone "$(params.repo-url)" "$(workspaces.source.path)/app"
+---
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: build
+spec:
+  params:
+    - name: image
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: build-and-push
+      image: quay.io/buildah/stable:latest
+      workingDir: $(workspaces.source.path)
+      securityContext:
+        capabilities:
+          add:
+            - SETFCAP
+      script: |
+        #!/bin/sh
+        set -eu
+        buildah --storage-driver=vfs bud --isolation=chroot -t "$(params.image)" .
+        buildah --storage-driver=vfs push "$(params.image)" "docker://$(params.image)"
